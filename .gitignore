@@ -1,0 +1,29 @@
+# Local machine files and secrets
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# JavaScript dependencies and builds
+node_modules/
+dist/
+.vite/
+
+# Python environments and caches
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+
+# Virtual machines and installers
+*.vdi
+*.vbox
+*.vbox-prev
+*.ova
+*.iso
+
+# Local runtime data
+*.db
+*.sqlite3
+guidelines.jpeg
