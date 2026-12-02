@@ -38,7 +38,23 @@ function StatusBadge({ status }) {
   return <Badge kind={statusKind(status)}>{status}</Badge>;
 }
 
-function Sidebar({ page, onNavigate, alertCount }) {
+function healthLabel(health) {
+  if (!health) return 'Checking manager API';
+  if (health.status === 'connected') return 'Manager API responding';
+  if (health.status === 'not_configured') return 'Manager not configured';
+  if (health.status === 'degraded') return 'Manager needs review';
+  return 'Manager not connected';
+}
+
+function healthBadge(health) {
+  if (health?.status === 'connected') return { label: 'API responding', kind: 'closed' };
+  if (health?.status === 'degraded') return { label: 'Degraded', kind: 'high' };
+  if (health?.status === 'unreachable' || health?.status === 'unavailable') return { label: 'Unreachable', kind: 'high' };
+  if (health?.status === 'not_configured') return { label: 'Not configured', kind: 'neutral' };
+  return { label: 'Checking', kind: 'neutral' };
+}
+
+function Sidebar({ page, onNavigate, alertCount, managerHealth }) {
   const groups = [
     { label: 'Monitor', items: [['overview', 'Overview'], ['alerts', 'Alerts']] },
     { label: 'Investigate', items: [['endpoints', 'Endpoints'], ['cases', 'Cases'], ['reports', 'Reports']] },
@@ -73,13 +89,14 @@ function Sidebar({ page, onNavigate, alertCount }) {
       <div className="sidebar-source">
         <div className="source-label">Data source</div>
         <div className="source-line"><img className="status-asset" src="/assets/online-indicator.svg" alt="" aria-hidden="true" /> Wazuh · sample data</div>
-        <div className="source-caption">Manager not connected</div>
+        <div className="source-caption">{healthLabel(managerHealth)}</div>
       </div>
     </aside>
   );
 }
 
-function Header({ page, theme, onToggleTheme }) {
+function Header({ page, theme, onToggleTheme, managerHealth }) {
+  const health = healthBadge(managerHealth);
   return (
     <header className="app-header">
       <div className="breadcrumbs">
@@ -87,7 +104,7 @@ function Header({ page, theme, onToggleTheme }) {
         <div className="breadcrumb-product">Watchfloor</div>
       </div>
       <div className="header-tools">
-        <div className="connection-label"><img className="status-asset status-asset-small" src="/assets/live-indicator.svg" alt="" aria-hidden="true" /> Wazuh · not connected</div>
+        <div className="connection-label"><img className="status-asset status-asset-small" src="/assets/live-indicator.svg" alt="" aria-hidden="true" /> Wazuh · {health.label}</div>
         <span className="analyst-label">Analyst · Local lab</span>
         <button className="button button-quiet theme-toggle" type="button" onClick={onToggleTheme}>
           {theme === 'dark' ? 'Light theme' : 'Dark theme'}
@@ -134,7 +151,7 @@ function AlertRow({ alert, status, selected, onClick, compact = false }) {
   );
 }
 
-function OverviewPage({ alerts, cases, statusForAlert, onNavigate, onSelectAlert }) {
+function OverviewPage({ alerts, cases, statusForAlert, onNavigate, onSelectAlert, managerHealth, indexerHealth }) {
   const topAlerts = alerts.slice(0, 5);
   const counts = ['Critical', 'High', 'Medium', 'Low'].map((severity) => ({
     severity,
@@ -170,10 +187,13 @@ function OverviewPage({ alerts, cases, statusForAlert, onNavigate, onSelectAlert
         <div className="overview-side-stack">
           <section className="panel health-panel">
             <PanelHeading title="Wazuh manager health" description="Manager state is reported by the local API when connected." />
-            <div className="health-state-row"><span className="state-label">Connection</span><Badge kind="neutral">Not connected</Badge></div>
-            <p className="health-explanation">No health check is available in this sample view. Alerts shown here are example records, not live Wazuh events.</p>
+            <div className="health-state-row"><span className="state-label">Manager API</span><Badge kind={healthBadge(managerHealth).kind}>{healthBadge(managerHealth).label}</Badge></div>
+            <p className="health-explanation">{managerHealth?.message || 'Start the local API to check manager health. The alert queue remains sample data until the indexer is connected.'}</p>
             <div className="health-divider" />
-            <div className="health-state-row"><span className="state-label">Endpoints enrolled</span><strong>0</strong></div>
+            <div className="health-state-row"><span className="state-label">Wazuh Indexer</span><Badge kind={healthBadge(indexerHealth).kind}>{healthBadge(indexerHealth).label}</Badge></div>
+            <p className="health-explanation">{indexerHealth?.message || 'Indexer health is reported by the local API.'}</p>
+            <div className="health-divider" />
+            <div className="health-state-row"><span className="state-label">Endpoint enrollment</span><strong>Not checked</strong></div>
             <button className="text-button health-link" type="button" onClick={() => onNavigate('endpoints')}>Review endpoints</button>
           </section>
           <section className="panel queue-panel">
@@ -296,14 +316,17 @@ function AlertsPage({ alerts, statusForAlert, onStatusChange, notesForAlert, onS
   );
 }
 
-function ManagerHealthPanel({ onViewNotes }) {
+function ManagerHealthPanel({ onViewNotes, managerHealth, indexerHealth }) {
+  const badge = healthBadge(managerHealth);
+  const indexerBadge = healthBadge(indexerHealth);
   return (
     <section className="panel manager-panel">
       <PanelHeading title="Agent setup" description="Connect an endpoint to receive its security events." />
       <div className="manager-health">
-        <div><h3>Wazuh manager health</h3><p>No live health check in sample mode.</p></div>
-        <Badge kind="neutral">Not connected</Badge>
+        <div><h3>Wazuh manager health</h3><p>{managerHealth?.message || 'Start the local API to check manager health.'}</p></div>
+        <Badge kind={badge.kind}>{badge.label}</Badge>
       </div>
+      <div className="health-state-row indexer-health-row"><span className="state-label">Wazuh Indexer</span><Badge kind={indexerBadge.kind}>{indexerBadge.label}</Badge></div>
       <ol className="setup-steps">
         <li><span>1</span> Start the Ubuntu Server Wazuh manager.</li>
         <li><span>2</span> Install and configure an agent on an endpoint.</li>
@@ -315,7 +338,7 @@ function ManagerHealthPanel({ onViewNotes }) {
   );
 }
 
-function EndpointDetail({ endpoint, onBack, onViewNotes, showSetupNotes, onCloseNotes }) {
+function EndpointDetail({ endpoint, onBack, onViewNotes, showSetupNotes, onCloseNotes, managerHealth, indexerHealth }) {
   return (
     <>
       <button className="back-link" type="button" onClick={onBack}>← Back to endpoint list</button>
@@ -336,19 +359,19 @@ function EndpointDetail({ endpoint, onBack, onViewNotes, showSetupNotes, onClose
             <p>No agent events have been received for this endpoint.</p>
           </div>
         </section>
-        <ManagerHealthPanel onViewNotes={onViewNotes} />
+        <ManagerHealthPanel onViewNotes={onViewNotes} managerHealth={managerHealth} indexerHealth={indexerHealth} />
       </div>
       {showSetupNotes && <SetupNotesDialog onClose={onCloseNotes} />}
     </>
   );
 }
 
-function EndpointsPage({ onNavigate }) {
+function EndpointsPage({ onNavigate, managerHealth, indexerHealth }) {
   const [selectedId, setSelectedId] = useState(null);
   const [showSetupNotes, setShowSetupNotes] = useState(false);
   const selected = sampleEndpoints.find((endpoint) => endpoint.id === selectedId);
   if (selected) {
-    return <EndpointDetail endpoint={selected} onBack={() => setSelectedId(null)} onViewNotes={() => setShowSetupNotes(true)} showSetupNotes={showSetupNotes} onCloseNotes={() => setShowSetupNotes(false)} />;
+    return <EndpointDetail endpoint={selected} onBack={() => setSelectedId(null)} onViewNotes={() => setShowSetupNotes(true)} showSetupNotes={showSetupNotes} onCloseNotes={() => setShowSetupNotes(false)} managerHealth={managerHealth} indexerHealth={indexerHealth} />;
   }
 
   return (
@@ -367,7 +390,7 @@ function EndpointsPage({ onNavigate }) {
           </div>
           <p className="endpoint-list-note">Only systems with a Wazuh agent will send endpoint events to the manager.</p>
         </section>
-        <ManagerHealthPanel onViewNotes={() => setShowSetupNotes(true)} />
+        <ManagerHealthPanel onViewNotes={() => setShowSetupNotes(true)} managerHealth={managerHealth} indexerHealth={indexerHealth} />
       </div>
       {showSetupNotes && <SetupNotesDialog onClose={() => setShowSetupNotes(false)} onOpenEndpoints={() => { setShowSetupNotes(false); onNavigate('endpoints'); }} />}
     </>
@@ -468,7 +491,7 @@ function CasesPage({ cases, onUpdateCase, onCreateCase, onOpenAlert }) {
 }
 
 function reportMarkdown(report, caseRecord, alert) {
-  return `# ${report.title}\n\n- Report: ${report.id}\n- Status: ${report.status}\n- Severity: ${report.severity}\n- Case: ${caseRecord?.id || report.caseId}\n- Updated: ${report.updated}\n\n## Summary\n\n${caseRecord?.summary || 'No case summary is available.'}\n\n## Related alert\n\n${alert ? `${alert.id} — ${alert.title} (${alert.severity}) on ${alert.host}.` : 'No linked alert.'}\n\n## Analyst notes\n\n${caseRecord?.notes || 'No analyst notes recorded.'}\n\n## Data source\n\nWatchfloor local sample data. Wazuh manager is not connected; this report does not contain live telemetry.\n`;
+  return `# ${report.title}\n\n- Report: ${report.id}\n- Status: ${report.status}\n- Severity: ${report.severity}\n- Case: ${caseRecord?.id || report.caseId}\n- Updated: ${report.updated}\n\n## Summary\n\n${caseRecord?.summary || 'No case summary is available.'}\n\n## Related alert\n\n${alert ? `${alert.id} — ${alert.title} (${alert.severity}) on ${alert.host}.` : 'No linked alert.'}\n\n## Analyst notes\n\n${caseRecord?.notes || 'No analyst notes recorded.'}\n\n## Data source\n\nWatchfloor local sample data. This report does not contain live Wazuh telemetry.\n`;
 }
 
 function ReportsPage({ reports, cases, alerts, onCreateReport, onDownload }) {
@@ -530,6 +553,8 @@ function ReportsPage({ reports, cases, alerts, onCreateReport, onDownload }) {
 
 export default function App() {
   const [page, setPage] = useState('overview');
+  const [managerHealth, setManagerHealth] = useState(null);
+  const [indexerHealth, setIndexerHealth] = useState(null);
   const [requestedAlertId, setRequestedAlertId] = useState('ALT-017');
   const [theme, setTheme] = useState(() => readStored('watchfloor-theme', 'light'));
   const [alertStatuses, setAlertStatuses] = useState(() => readStored('watchfloor-alert-statuses', {}));
@@ -543,6 +568,24 @@ export default function App() {
   useEffect(() => { localStorage.setItem('watchfloor-alert-notes', JSON.stringify(alertNotes)); }, [alertNotes]);
   useEffect(() => { localStorage.setItem('watchfloor-cases', JSON.stringify(cases)); }, [cases]);
   useEffect(() => { localStorage.setItem('watchfloor-reports', JSON.stringify(reports)); }, [reports]);
+  useEffect(() => {
+    let mounted = true;
+    const refreshManagerHealth = async () => {
+      try {
+        const response = await fetch('/api/health');
+        if (!response.ok) throw new Error('Backend API is unavailable.');
+        const payload = await response.json();
+        if (mounted) setManagerHealth(payload.components?.wazuh_manager || { status: 'unavailable', message: 'Manager health is not available.' });
+        if (mounted) setIndexerHealth(payload.components?.wazuh_indexer || { status: 'unavailable', message: 'Indexer health is not available.' });
+      } catch {
+        if (mounted) setManagerHealth({ status: 'unavailable', message: 'Backend API is offline. Sample records remain active.' });
+        if (mounted) setIndexerHealth({ status: 'unavailable', message: 'Backend API is offline. Sample records remain active.' });
+      }
+    };
+    refreshManagerHealth();
+    const interval = window.setInterval(refreshManagerHealth, 30000);
+    return () => { mounted = false; window.clearInterval(interval); };
+  }, []);
   useEffect(() => {
     if (!toast) return undefined;
     const timer = window.setTimeout(() => setToast(''), 2800);
@@ -621,13 +664,13 @@ export default function App() {
 
   return (
     <div className="app-shell">
-      <Sidebar page={page} onNavigate={setPage} alertCount={sampleAlerts.length} />
+      <Sidebar page={page} onNavigate={setPage} alertCount={sampleAlerts.length} managerHealth={managerHealth} />
       <main className="workspace">
-        <Header page={page} theme={theme} onToggleTheme={() => setTheme((value) => value === 'dark' ? 'light' : 'dark')} />
+        <Header page={page} theme={theme} onToggleTheme={() => setTheme((value) => value === 'dark' ? 'light' : 'dark')} managerHealth={managerHealth} />
         <div className="content-canvas">
-          {page === 'overview' && <OverviewPage alerts={sampleAlerts} cases={cases} statusForAlert={statusForAlert} onNavigate={setPage} onSelectAlert={openAlert} />}
+          {page === 'overview' && <OverviewPage alerts={sampleAlerts} cases={cases} statusForAlert={statusForAlert} onNavigate={setPage} onSelectAlert={openAlert} managerHealth={managerHealth} indexerHealth={indexerHealth} />}
           {page === 'alerts' && <AlertsPage alerts={sampleAlerts} statusForAlert={statusForAlert} onStatusChange={updateAlertStatus} notesForAlert={notesForAlert} onSaveAlertNotes={saveAlertNotes} initialSelectedId={requestedAlertId} onRememberAlert={setRequestedAlertId} />}
-          {page === 'endpoints' && <EndpointsPage onNavigate={setPage} />}
+          {page === 'endpoints' && <EndpointsPage onNavigate={setPage} managerHealth={managerHealth} indexerHealth={indexerHealth} />}
           {page === 'cases' && <CasesPage cases={cases} onUpdateCase={updateCase} onCreateCase={createCase} onOpenAlert={openAlert} />}
           {page === 'reports' && <ReportsPage reports={reports} cases={cases} alerts={sampleAlerts} onCreateReport={createReport} onDownload={downloadReport} />}
         </div>
