@@ -31,6 +31,6 @@ export const sampleReports = [
 ];
 
 export const sampleEndpoints = [
-  { id: 'WIN-EVAL-01', name: 'Windows evaluation endpoint', os: 'Windows · demo record', version: 'Not reported', agent: 'Not enrolled', lastSeen: 'No check-in recorded', notes: 'Example inventory entry. This does not confirm that a Windows evaluation VM is installed.' },
-  { id: 'KALI-VM', name: 'Kali Linux', os: 'Kali Linux · lab VM', version: 'Not reported', agent: 'Not enrolled', lastSeen: 'No check-in recorded', notes: 'The Kali VM is present in the lab, but its Wazuh agent has not been connected to this dashboard.' },
+  { id: 'WIN-EVAL-01', name: 'Windows evaluation endpoint', os: 'Windows · sample record', version: 'Not reported', agent: 'Unknown · sample only', lastSeen: 'No live check-in', notes: 'Sample inventory only. This record does not confirm a live Windows agent.' },
+  { id: 'KALI-VM', name: 'Kali Linux', os: 'Kali Linux · sample record', version: 'Not reported', agent: 'Unknown · sample only', lastSeen: 'No live check-in', notes: 'Sample inventory only. Check live Wazuh registration after configuring the local backend.' },
 ];

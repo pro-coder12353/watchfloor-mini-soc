@@ -4,7 +4,7 @@ Watchfloor is a local security operations dashboard for reviewing endpoint alert
 
 ## Run the frontend
 
-The UI uses clearly labelled sample records when the backend or Wazuh services are unavailable. The local backend API is implemented; the Ubuntu VM and live Wazuh connection are not configured yet.
+The UI uses clearly labelled sample records when the backend or Wazuh services are unavailable. When the local backend reaches Wazuh, the alert queue and endpoint inventory switch to live Manager and Indexer data. Case and report drafts remain browser-local.
 
 Use Node.js 20.19+ or 22.12+ before installing the frontend dependencies.
 
@@ -29,16 +29,16 @@ Copy-Item .env.example .env
 uvicorn app.main:app --reload --host 127.0.0.1 --port 8000
 ```
 
-The API health endpoint is `http://127.0.0.1:8000/api/health`; interactive API docs are at `http://127.0.0.1:8000/docs`. Wazuh URLs and credentials belong only in the ignored `backend/.env` file, after the VirtualBox network is configured.
+The API health endpoint is `http://127.0.0.1:8000/api/health`; interactive API docs are at `http://127.0.0.1:8000/docs`. Follow [the lab runbook](docs/lab-runbook.md) to add Wazuh connection values to the ignored `backend/.env` file.
 
 ## Current UI behavior
 
 - Overview, Alerts, Endpoints, Cases, and Reports pages with light and dark themes.
 - Alert search and severity/status filters; investigation status changes and notes save in the current browser.
-- Endpoint records show enrollment and manager state separately. The sample records do not imply that an endpoint is enrolled.
+- Endpoint inventory and status come from Wazuh when connected; sample records are explicitly labelled when it is unavailable.
 - Cases can be drafted and moved through investigation states.
 - Reports can be drafted and exported as Markdown.
-- The manager status comes from the backend health endpoint; it stays unconfigured until the Wazuh VM and credentials are set up.
+- Manager and Indexer health comes from the backend. Alerts and agents use live API results when configured, and labelled sample records otherwise.
 
 Browser-local changes are stored in `localStorage`; they are demonstration state, not shared or server-backed records.
 
@@ -46,7 +46,7 @@ Browser-local changes are stored in `localStorage`; they are demonstration state
 
 - `frontend/` — React + Vite web interface.
 - `backend/` — FastAPI health, Wazuh agent, and indexer alert API; case/report persistence is a later stage.
-- `docs/` — setup guide, architecture, and demo steps.
+- `docs/` — architecture and lab setup runbook.
 - `deliverables/` — final report and screenshots.
 
 No VM disks, operating-system installers, credentials, dependency folders, or `.env` files belong in the submission archive.

@@ -129,6 +129,8 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 .source-line { display: flex; align-items: center; gap: 8px; color: #dce5ed; font-size: 11px; }
 .status-asset { display: inline-block; width: 7px; height: 7px; flex: 0 0 auto; }
 .status-asset-small { width: 6px; height: 6px; }
+.data-mode-indicator { display: inline-block; width: 7px; height: 7px; flex: 0 0 auto; border-radius: 50%; background: #92a0ae; }
+.data-mode-indicator.is-live { background: #55bd85; }
 .source-caption { margin-top: 4px; color: #9eafbf; font-size: 10px; }
 
 .workspace { display: flex; min-width: 0; flex: 1; flex-direction: column; }

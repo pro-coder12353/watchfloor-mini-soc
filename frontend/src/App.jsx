@@ -54,7 +54,38 @@ function healthBadge(health) {
   return { label: 'Checking', kind: 'neutral' };
 }
 
-function Sidebar({ page, onNavigate, alertCount, managerHealth }) {
+function agentStatusBadge(status) {
+  const normalized = String(status || '').toLowerCase();
+  if (normalized === 'active') return { label: 'Active', kind: 'closed' };
+  if (normalized === 'disconnected') return { label: 'Disconnected', kind: 'high' };
+  if (normalized === 'pending') return { label: 'Pending', kind: 'medium' };
+  return { label: status || 'Unknown', kind: 'neutral' };
+}
+
+function formatKeepAlive(value) {
+  if (!value || value === 'null' || value === '9999-12-31T23:59:59Z') return 'No check-in recorded';
+  const parsed = new Date(value);
+  return Number.isNaN(parsed.getTime()) ? String(value) : parsed.toLocaleString();
+}
+
+function mapWazuhAgent(agent) {
+  const os = agent.os || {};
+  const osName = [os.name, os.version].filter(Boolean).join(' ');
+  return {
+    id: agent.name || `Agent ${agent.id}`,
+    agentId: String(agent.id || ''),
+    name: `Wazuh agent ${agent.id || ''}`.trim(),
+    os: osName || 'Operating system not reported',
+    version: agent.version || 'Not reported',
+    lastSeen: formatKeepAlive(agent.last_keep_alive),
+    agentStatus: String(agent.status || 'unknown').toLowerCase(),
+    ip: agent.ip || 'Not reported',
+    notes: 'Live endpoint record from the Wazuh Manager API.',
+    live: true,
+  };
+}
+
+function Sidebar({ page, onNavigate, alertCount, managerHealth, dataMode }) {
   const groups = [
     { label: 'Monitor', items: [['overview', 'Overview'], ['alerts', 'Alerts']] },
     { label: 'Investigate', items: [['endpoints', 'Endpoints'], ['cases', 'Cases'], ['reports', 'Reports']] },
@@ -88,7 +119,7 @@ function Sidebar({ page, onNavigate, alertCount, managerHealth }) {
       </nav>
       <div className="sidebar-source">
         <div className="source-label">Data source</div>
-        <div className="source-line"><img className="status-asset" src="/assets/online-indicator.svg" alt="" aria-hidden="true" /> Wazuh · sample data</div>
+        <div className="source-line"><span className={`data-mode-indicator ${dataMode === 'live' ? 'is-live' : ''}`} aria-hidden="true" /> Wazuh · {dataMode === 'live' ? 'live data' : 'sample data'}</div>
         <div className="source-caption">{healthLabel(managerHealth)}</div>
       </div>
     </aside>
@@ -151,7 +182,7 @@ function AlertRow({ alert, status, selected, onClick, compact = false }) {
   );
 }
 
-function OverviewPage({ alerts, cases, statusForAlert, onNavigate, onSelectAlert, managerHealth, indexerHealth }) {
+function OverviewPage({ alerts, cases, statusForAlert, onNavigate, onSelectAlert, managerHealth, indexerHealth, dataMode }) {
   const topAlerts = alerts.slice(0, 5);
   const counts = ['Critical', 'High', 'Medium', 'Low'].map((severity) => ({
     severity,
@@ -163,13 +194,13 @@ function OverviewPage({ alerts, cases, statusForAlert, onNavigate, onSelectAlert
     <>
       <PageHeading
         title="Overview"
-        description="Review sample alert activity and lab readiness."
+        description={`Review ${dataMode === 'live' ? 'live Wazuh alerts' : 'sample alert activity'} and lab readiness.`}
         action
         actionLabel="Open alert queue"
         onAction={() => onNavigate('alerts')}
       />
-      <section className="severity-summary" aria-label="Sample alert counts by severity">
-        <span className="summary-caption">Sample alert queue</span>
+      <section className="severity-summary" aria-label={`${dataMode === 'live' ? 'Live' : 'Sample'} alert counts by severity`}>
+        <span className="summary-caption">{dataMode === 'live' ? 'Live Wazuh alerts' : 'Sample alert queue'}</span>
         {counts.map(({ severity, count }) => (
           <span className="summary-item" key={severity}><SeverityBadge severity={severity} /><strong>{count}</strong></span>
         ))}
@@ -179,16 +210,17 @@ function OverviewPage({ alerts, cases, statusForAlert, onNavigate, onSelectAlert
         <section className="panel recent-panel">
           <PanelHeading title="Recent alerts" description="Select an alert to review the event and response notes." trailing={<button className="text-button" type="button" onClick={() => onNavigate('alerts')}>View all alerts</button>} />
           <div className="alert-list overview-alert-list">
-            {topAlerts.map((alert) => (
+          {topAlerts.map((alert) => (
               <AlertRow key={alert.id} alert={alert} status={statusForAlert(alert)} compact onClick={() => onSelectAlert(alert.id)} />
             ))}
+            {topAlerts.length === 0 && <p className="empty-copy">No Wazuh alerts are available in the current window.</p>}
           </div>
         </section>
         <div className="overview-side-stack">
           <section className="panel health-panel">
             <PanelHeading title="Wazuh manager health" description="Manager state is reported by the local API when connected." />
             <div className="health-state-row"><span className="state-label">Manager API</span><Badge kind={healthBadge(managerHealth).kind}>{healthBadge(managerHealth).label}</Badge></div>
-            <p className="health-explanation">{managerHealth?.message || 'Start the local API to check manager health. The alert queue remains sample data until the indexer is connected.'}</p>
+            <p className="health-explanation">{managerHealth?.message || 'Start the local API to check manager health.'}</p>
             <div className="health-divider" />
             <div className="health-state-row"><span className="state-label">Wazuh Indexer</span><Badge kind={healthBadge(indexerHealth).kind}>{healthBadge(indexerHealth).label}</Badge></div>
             <p className="health-explanation">{indexerHealth?.message || 'Indexer health is reported by the local API.'}</p>
@@ -237,12 +269,12 @@ function AlertDetail({ alert, status, notes, onNotesChange, onSaveNotes, onStatu
         <p>{alert.description}</p>
       </div>
       <details className="event-details" open={eventOpen} onToggle={(event) => setEventOpen(event.currentTarget.open)}>
-        <summary>Sample event fields</summary>
+        <summary>{alert.live ? 'Wazuh event fields' : 'Sample event fields'}</summary>
         <dl className="event-field-list">
           <div><dt>rule.id</dt><dd>{alert.rule}</dd></div>
           <div><dt>agent.name</dt><dd>{alert.host}</dd></div>
           <div><dt>data.source</dt><dd>{alert.source}</dd></div>
-          <div><dt>record.type</dt><dd>Sample only · no raw event attached</dd></div>
+          <div><dt>record.type</dt><dd>{alert.live ? 'Alert summary · raw event not included' : 'Sample only · no raw event attached'}</dd></div>
         </dl>
       </details>
       <label className="field-label notes-label" htmlFor="alert-notes">Investigation notes</label>
@@ -258,22 +290,22 @@ function AlertDetail({ alert, status, notes, onNotesChange, onSaveNotes, onStatu
   );
 }
 
-function AlertsPage({ alerts, statusForAlert, onStatusChange, notesForAlert, onSaveAlertNotes, initialSelectedId, onRememberAlert }) {
+function AlertsPage({ alerts, dataMode, statusForAlert, onStatusChange, notesForAlert, onSaveAlertNotes, initialSelectedId, onRememberAlert }) {
   const [query, setQuery] = useState('');
   const [severityFilter, setSeverityFilter] = useState('All severities');
   const [statusFilter, setStatusFilter] = useState('All statuses');
   const [selectedId, setSelectedId] = useState('ALT-017');
   const [notesDraft, setNotesDraft] = useState('');
   const selected = alerts.find((item) => item.id === selectedId) || alerts[0];
-  const currentStatus = statusForAlert(selected);
+  const currentStatus = selected ? statusForAlert(selected) : 'New';
 
   useEffect(() => {
     if (alerts.some((item) => item.id === initialSelectedId)) setSelectedId(initialSelectedId);
   }, [initialSelectedId, alerts]);
 
   useEffect(() => {
-    setNotesDraft(notesForAlert(selected));
-  }, [selected.id]);
+    setNotesDraft(selected ? notesForAlert(selected) : '');
+  }, [selected?.id]);
 
   const filtered = useMemo(() => alerts.filter((alert) => {
     const matchesQuery = `${alert.title} ${alert.id} ${alert.host} ${alert.rule}`.toLowerCase().includes(query.toLowerCase());
@@ -287,7 +319,7 @@ function AlertsPage({ alerts, statusForAlert, onStatusChange, notesForAlert, onS
       <PageHeading title="Alerts" description="Review endpoint events, record findings, and track each investigation." />
       <div className="alerts-grid">
         <section className="panel alert-queue-panel">
-          <PanelHeading title="Alert queue" description={`${filtered.length} of ${alerts.length} sample alerts`} />
+          <PanelHeading title="Alert queue" description={`${filtered.length} of ${alerts.length} ${dataMode === 'live' ? 'live alerts' : 'sample alerts'}`} />
           <div className="filter-bar">
             <label className="search-control"><span className="visually-hidden">Search alerts</span><input type="search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search title, endpoint, or rule" /></label>
             <label><span className="visually-hidden">Filter by severity</span><select value={severityFilter} onChange={(event) => setSeverityFilter(event.target.value)}><option>All severities</option>{['Critical', 'High', 'Medium', 'Low'].map((value) => <option key={value}>{value}</option>)}</select></label>
@@ -299,19 +331,19 @@ function AlertsPage({ alerts, statusForAlert, onStatusChange, notesForAlert, onS
                 <AlertRow alert={alert} status={statusForAlert(alert)} selected={selected.id === alert.id} onClick={() => { setSelectedId(alert.id); onRememberAlert(alert.id); }} />
               </div>
             ))}
-            {filtered.length === 0 && <p className="empty-state">No sample alerts match those filters.</p>}
+            {filtered.length === 0 && <p className="empty-state">{dataMode === 'live' && alerts.length === 0 ? 'Wazuh has no alerts to show yet.' : `No ${dataMode === 'live' ? 'live' : 'sample'} alerts match those filters.`}</p>}
           </div>
         </section>
-        <AlertDetail
+        {selected ? <AlertDetail
           alert={selected}
           status={currentStatus}
           notes={notesDraft}
           onNotesChange={setNotesDraft}
           onSaveNotes={() => onSaveAlertNotes(selected.id, notesDraft)}
           onStatusChange={(next) => onStatusChange(selected.id, next)}
-        />
+        /> : <section className="panel detail-panel empty-state">No alert is selected.</section>}
       </div>
-      <p className="page-footnote">Wazuh is not connected. The queue contains clearly labelled sample records until the lab manager and agents are configured.</p>
+      <p className="page-footnote">{dataMode === 'live' ? 'Live alerts are read from the Wazuh Indexer. Investigation status and notes are saved in this browser.' : 'The queue contains clearly labelled sample records until the Wazuh Indexer is connected.'}</p>
     </>
   );
 }
@@ -338,25 +370,28 @@ function ManagerHealthPanel({ onViewNotes, managerHealth, indexerHealth }) {
   );
 }
 
-function EndpointDetail({ endpoint, onBack, onViewNotes, showSetupNotes, onCloseNotes, managerHealth, indexerHealth }) {
+function EndpointDetail({ endpoint, alerts, onBack, onViewNotes, showSetupNotes, onCloseNotes, managerHealth, indexerHealth }) {
+  const badge = endpoint.live ? agentStatusBadge(endpoint.agentStatus) : { label: 'Sample record', kind: 'neutral' };
+  const recentAlerts = alerts.filter((alert) => alert.host === endpoint.id).slice(0, 3);
   return (
     <>
       <button className="back-link" type="button" onClick={onBack}>← Back to endpoint list</button>
-      <PageHeading title={endpoint.id} description={`${endpoint.name} · sample inventory record`} />
+      <PageHeading title={endpoint.id} description={endpoint.live ? `${endpoint.name} · live Wazuh record` : `${endpoint.name} · sample inventory record`} />
       <div className="endpoint-detail-grid">
         <section className="panel endpoint-overview-panel">
           <PanelHeading title="Endpoint details" description="Agent state and check-in information." />
-          <div className="endpoint-status-row"><span className="field-label">Agent status</span><Badge kind="draft">Not enrolled</Badge></div>
+          <div className="endpoint-status-row"><span className="field-label">Agent status</span><Badge kind={badge.kind}>{badge.label}</Badge></div>
           <div className="detail-fields endpoint-fields">
             <div><span className="field-label">Operating system</span><strong>{endpoint.os}</strong></div>
             <div><span className="field-label">Agent version</span><strong>{endpoint.version}</strong></div>
             <div><span className="field-label">Last check-in</span><strong>{endpoint.lastSeen}</strong></div>
-            <div><span className="field-label">Manager</span><strong>Not connected</strong></div>
+            <div><span className="field-label">IP address</span><strong>{endpoint.ip || 'Not reported'}</strong></div>
+            <div><span className="field-label">Manager</span><strong>{managerHealth?.status === 'connected' ? 'Connected' : 'Not connected'}</strong></div>
           </div>
           <div className="detail-section"><h3>Endpoint record</h3><p>{endpoint.notes}</p></div>
           <div className="recent-activity">
             <h3>Recent activity</h3>
-            <p>No agent events have been received for this endpoint.</p>
+            {recentAlerts.length ? recentAlerts.map((alert) => <p key={alert.id}><SeverityBadge severity={alert.severity} /> {alert.title}</p>) : <p>{endpoint.live ? 'No matching Wazuh alerts are in the current alert window.' : 'No agent events have been received for this sample endpoint.'}</p>}
           </div>
         </section>
         <ManagerHealthPanel onViewNotes={onViewNotes} managerHealth={managerHealth} indexerHealth={indexerHealth} />
@@ -366,12 +401,12 @@ function EndpointDetail({ endpoint, onBack, onViewNotes, showSetupNotes, onClose
   );
 }
 
-function EndpointsPage({ onNavigate, managerHealth, indexerHealth }) {
+function EndpointsPage({ endpoints, endpointDataMode, alerts, onNavigate, managerHealth, indexerHealth }) {
   const [selectedId, setSelectedId] = useState(null);
   const [showSetupNotes, setShowSetupNotes] = useState(false);
-  const selected = sampleEndpoints.find((endpoint) => endpoint.id === selectedId);
+  const selected = endpoints.find((endpoint) => endpoint.id === selectedId);
   if (selected) {
-    return <EndpointDetail endpoint={selected} onBack={() => setSelectedId(null)} onViewNotes={() => setShowSetupNotes(true)} showSetupNotes={showSetupNotes} onCloseNotes={() => setShowSetupNotes(false)} managerHealth={managerHealth} indexerHealth={indexerHealth} />;
+    return <EndpointDetail endpoint={selected} alerts={alerts} onBack={() => setSelectedId(null)} onViewNotes={() => setShowSetupNotes(true)} showSetupNotes={showSetupNotes} onCloseNotes={() => setShowSetupNotes(false)} managerHealth={managerHealth} indexerHealth={indexerHealth} />;
   }
 
   return (
@@ -379,14 +414,17 @@ function EndpointsPage({ onNavigate, managerHealth, indexerHealth }) {
       <PageHeading title="Endpoints" description="Review the systems that send events to this lab." />
       <div className="endpoints-grid">
         <section className="panel endpoint-list-panel">
-          <PanelHeading title="Lab endpoints" description="Sample lab inventory; enrollment status is not connected to a live agent." />
+          <PanelHeading title="Lab endpoints" description={endpointDataMode === 'live' ? 'Agent inventory reported by the Wazuh Manager API.' : 'Sample inventory; enrollment status is not connected to a live agent.'} />
           <div className="endpoint-list">
-            {sampleEndpoints.map((endpoint) => (
+            {endpoints.filter((endpoint) => endpoint.agentId !== '000').map((endpoint) => {
+              const badge = endpoint.live ? agentStatusBadge(endpoint.agentStatus) : { label: 'Sample record', kind: 'neutral' };
+              return (
               <button key={endpoint.id} type="button" className="endpoint-row" onClick={() => setSelectedId(endpoint.id)}>
                 <span className="endpoint-row-copy"><strong>{endpoint.id}</strong><span>{endpoint.name} · {endpoint.os}</span></span>
-                <Badge kind="draft">Not enrolled</Badge>
+                <Badge kind={badge.kind}>{badge.label}</Badge>
               </button>
-            ))}
+            );})}
+            {endpoints.filter((endpoint) => endpoint.agentId !== '000').length === 0 && <p className="empty-state">{endpointDataMode === 'live' ? 'No endpoint agents are registered yet.' : 'No sample endpoints are available.'}</p>}
           </div>
           <p className="endpoint-list-note">Only systems with a Wazuh agent will send endpoint events to the manager.</p>
         </section>
@@ -555,6 +593,10 @@ export default function App() {
   const [page, setPage] = useState('overview');
   const [managerHealth, setManagerHealth] = useState(null);
   const [indexerHealth, setIndexerHealth] = useState(null);
+  const [alerts, setAlerts] = useState(sampleAlerts);
+  const [endpoints, setEndpoints] = useState(sampleEndpoints);
+  const [alertDataMode, setAlertDataMode] = useState('sample');
+  const [endpointDataMode, setEndpointDataMode] = useState('sample');
   const [requestedAlertId, setRequestedAlertId] = useState('ALT-017');
   const [theme, setTheme] = useState(() => readStored('watchfloor-theme', 'light'));
   const [alertStatuses, setAlertStatuses] = useState(() => readStored('watchfloor-alert-statuses', {}));
@@ -570,20 +612,70 @@ export default function App() {
   useEffect(() => { localStorage.setItem('watchfloor-reports', JSON.stringify(reports)); }, [reports]);
   useEffect(() => {
     let mounted = true;
-    const refreshManagerHealth = async () => {
+    const refreshLabData = async () => {
       try {
         const response = await fetch('/api/health');
         if (!response.ok) throw new Error('Backend API is unavailable.');
         const payload = await response.json();
-        if (mounted) setManagerHealth(payload.components?.wazuh_manager || { status: 'unavailable', message: 'Manager health is not available.' });
-        if (mounted) setIndexerHealth(payload.components?.wazuh_indexer || { status: 'unavailable', message: 'Indexer health is not available.' });
+        const manager = payload.components?.wazuh_manager || { status: 'unavailable', message: 'Manager health is not available.' };
+        const indexer = payload.components?.wazuh_indexer || { status: 'unavailable', message: 'Indexer health is not available.' };
+        if (mounted) setManagerHealth(manager);
+        if (mounted) setIndexerHealth(indexer);
+
+        if (manager.status === 'connected') {
+          try {
+            const agentResponse = await fetch('/api/wazuh/agents');
+            if (!agentResponse.ok) throw new Error('Agent inventory request failed.');
+            const agentPayload = await agentResponse.json();
+            if (mounted) {
+              setEndpoints((agentPayload.items || []).map(mapWazuhAgent));
+              setEndpointDataMode('live');
+            }
+          } catch {
+            if (mounted) {
+              setManagerHealth({ status: 'degraded', message: 'Manager responded, but the agent inventory could not be loaded. Showing sample inventory.' });
+              setEndpoints(sampleEndpoints);
+              setEndpointDataMode('sample');
+            }
+          }
+        } else if (mounted) {
+          setEndpoints(sampleEndpoints);
+          setEndpointDataMode('sample');
+        }
+
+        if (indexer.status === 'connected') {
+          try {
+            const alertResponse = await fetch('/api/alerts?limit=100');
+            if (!alertResponse.ok) throw new Error('Alert request failed.');
+            const alertPayload = await alertResponse.json();
+            if (mounted) {
+              setAlerts(alertPayload.items || []);
+              setAlertDataMode('live');
+            }
+          } catch {
+            if (mounted) {
+              setIndexerHealth({ status: 'degraded', message: 'Indexer responded, but the alert query failed. Showing sample alerts.' });
+              setAlerts(sampleAlerts);
+              setAlertDataMode('sample');
+            }
+          }
+        } else if (mounted) {
+          setAlerts(sampleAlerts);
+          setAlertDataMode('sample');
+        }
       } catch {
-        if (mounted) setManagerHealth({ status: 'unavailable', message: 'Backend API is offline. Sample records remain active.' });
-        if (mounted) setIndexerHealth({ status: 'unavailable', message: 'Backend API is offline. Sample records remain active.' });
+        if (mounted) {
+          setManagerHealth({ status: 'unavailable', message: 'Backend API is offline. Sample records remain active.' });
+          setIndexerHealth({ status: 'unavailable', message: 'Backend API is offline. Sample records remain active.' });
+          setAlerts(sampleAlerts);
+          setEndpoints(sampleEndpoints);
+          setAlertDataMode('sample');
+          setEndpointDataMode('sample');
+        }
       }
     };
-    refreshManagerHealth();
-    const interval = window.setInterval(refreshManagerHealth, 30000);
+    refreshLabData();
+    const interval = window.setInterval(refreshLabData, 30000);
     return () => { mounted = false; window.clearInterval(interval); };
   }, []);
   useEffect(() => {
@@ -664,15 +756,15 @@ export default function App() {
 
   return (
     <div className="app-shell">
-      <Sidebar page={page} onNavigate={setPage} alertCount={sampleAlerts.length} managerHealth={managerHealth} />
+      <Sidebar page={page} onNavigate={setPage} alertCount={alerts.length} managerHealth={managerHealth} dataMode={alertDataMode} />
       <main className="workspace">
         <Header page={page} theme={theme} onToggleTheme={() => setTheme((value) => value === 'dark' ? 'light' : 'dark')} managerHealth={managerHealth} />
         <div className="content-canvas">
-          {page === 'overview' && <OverviewPage alerts={sampleAlerts} cases={cases} statusForAlert={statusForAlert} onNavigate={setPage} onSelectAlert={openAlert} managerHealth={managerHealth} indexerHealth={indexerHealth} />}
-          {page === 'alerts' && <AlertsPage alerts={sampleAlerts} statusForAlert={statusForAlert} onStatusChange={updateAlertStatus} notesForAlert={notesForAlert} onSaveAlertNotes={saveAlertNotes} initialSelectedId={requestedAlertId} onRememberAlert={setRequestedAlertId} />}
-          {page === 'endpoints' && <EndpointsPage onNavigate={setPage} managerHealth={managerHealth} indexerHealth={indexerHealth} />}
+          {page === 'overview' && <OverviewPage alerts={alerts} cases={cases} statusForAlert={statusForAlert} onNavigate={setPage} onSelectAlert={openAlert} managerHealth={managerHealth} indexerHealth={indexerHealth} dataMode={alertDataMode} />}
+          {page === 'alerts' && <AlertsPage alerts={alerts} dataMode={alertDataMode} statusForAlert={statusForAlert} onStatusChange={updateAlertStatus} notesForAlert={notesForAlert} onSaveAlertNotes={saveAlertNotes} initialSelectedId={requestedAlertId} onRememberAlert={setRequestedAlertId} />}
+          {page === 'endpoints' && <EndpointsPage endpoints={endpoints} endpointDataMode={endpointDataMode} alerts={alerts} onNavigate={setPage} managerHealth={managerHealth} indexerHealth={indexerHealth} />}
           {page === 'cases' && <CasesPage cases={cases} onUpdateCase={updateCase} onCreateCase={createCase} onOpenAlert={openAlert} />}
-          {page === 'reports' && <ReportsPage reports={reports} cases={cases} alerts={sampleAlerts} onCreateReport={createReport} onDownload={downloadReport} />}
+          {page === 'reports' && <ReportsPage reports={reports} cases={cases} alerts={alerts} onCreateReport={createReport} onDownload={downloadReport} />}
         </div>
       </main>
       {toast && <div className="toast-message" role="status">{toast}</div>}
